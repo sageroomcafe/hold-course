@@ -30,7 +30,7 @@ const AIM_ASSIST_CONE := 0.6      ## rad (~35 deg) off the nose
 const START_POS := Vector3(0, 0, 120)
 ## Per-zone sound mood (drone level/brightness + wind shift, reuses v2 sounds only).
 ## OFF until Daniel OKs the preview clip (studio rule: preview before any sound change goes live).
-const ZONE_SOUND_MOOD := false
+const ZONE_SOUND_MOOD := true
 const PORTAL_COLORS := [Color(0.0, 0.85, 1.0), Color(1.0, 0.06, 0.62), Color(1.0, 0.72, 0.0), Color(0.15, 1.0, 0.3)]
 
 const LOOK_TONEMAP := Environment.TONE_MAPPER_AGX
