@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797304088|3515284';
+const CACHE_VERSION = '1797347105|4287202';
 /** @type {string} */
 const CACHE_PREFIX = 'Hold Course Free-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

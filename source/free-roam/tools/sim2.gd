@@ -32,6 +32,7 @@ func _process(delta: float) -> bool:
 				s = s / ln * (ln * 0.45 + ln * ln * 0.55)
 		hist.append(s)
 		main.ship.sim_stick = hist[maxi(hist.size() - 1 - LAG, 0)]
+		main.ship.holding = true   # finger is down (no auto-level / aim help)
 	if t > 60.0:
 		print("G=%.1f D=%.1f LAG=%d hits=%d in 60 s" % [G, D, LAG, main.portals_hit])
 		return true

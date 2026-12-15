@@ -24,6 +24,8 @@ const PORTAL_RELIGHT := 2.0       ## s fade back in
 const BEACON_FROM := 40.0         ## m: beyond this a soft glow marks every glowing ring
 const RING_FADE_FAR := 430.0      ## m: rings fade out past this (the beacon glow stays)
 const DRIFT_AMP := 11.0           ## m: drifting rings wander this far
+## chase camera heading follow (1/s). v2's camera had none; 5 made the view lag the thumb, now nearly rigid.
+const CAM_FOLLOW := 18.0
 const AIM_ASSIST := 0.45          ## gentle pull toward a ring that is close and roughly ahead (0 = off)
 const AIM_ASSIST_RANGE := 70.0    ## m
 const AIM_ASSIST_CONE := 0.6      ## rad (~35 deg) off the nose
@@ -1553,7 +1555,7 @@ func _update_camera(delta: float) -> void:
 	var jitter := Vector3(rng.randf_range(-s, s), rng.randf_range(-s, s), 0)
 	# CHASE: behind + above, follows the heading with a soft lag (floaty) and a little of the bank
 	var want := (ship.flight_basis * Basis(Vector3.BACK, ship.bank * 0.4)).get_rotation_quaternion()
-	cam_q = cam_q.slerp(want, clampf(1.0 - exp(-5.0 * delta), 0.0, 1.0)).normalized()
+	cam_q = cam_q.slerp(want, clampf(1.0 - exp(-CAM_FOLLOW * delta), 0.0, 1.0)).normalized()
 	var cb := Basis(cam_q)
 	var chase_pos := ship.position + cb * CHASE_OFFSET + jitter
 	var chase_basis := cb * Basis(Vector3.RIGHT, -0.02)
@@ -1732,7 +1734,7 @@ func _web_publish(delta: float) -> void:
 		"state": "flying" if state == State.FLYING else "attract", "mode": "freeroam",
 		"x": ship.position.x, "y": ship.position.y, "z": ship.position.z,
 		"yaw": ship.yaw, "pitch": ship.pitch, "yawRate": ship.yaw_rate, "pitchRate": ship.pitch_rate,
-		"speed": ship.speed, "holding": ship.holding, "assistYaw": ship.assist.x, "steerX": ship.steer.x, "steerY": ship.steer.y,
+		"speed": ship.speed, "holding": ship.holding, "assistYaw": ship.assist_used, "steerX": ship.steer.x, "steerY": ship.steer.y,
 		"distance": int(distance_m), "distFromCentre": Vector2(ship.position.x, ship.position.z).length(),
 		"turningBack": ship.turning_back, "areaRadius": ship.area_radius,
 		"obstacles": false, "crashes": 0, "rocks": 0,

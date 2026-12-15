@@ -18,8 +18,9 @@ const CRUISE_SPEED := 34.0         ## m/s (~120 km/h): calm, floaty cruise
 const MAX_YAW_RATE := 1.1          ## rad/s turn rate at full slide
 const MAX_PITCH_RATE := 0.8        ## rad/s climb/dive rate at full slide
 const PITCH_LIMIT := 1.1           ## rad (~63 deg) max nose up/down
-const RESPONSE := 2.6              ## 1/s how quickly a turn builds up (lower = floatier)
-const RELEASE := 1.6               ## 1/s how quickly a turn eases out after you let go
+const YAW_ACCEL := 5.0             ## rad/s^2: turn rate follows the thumb fast (full turn in ~0.22 s, like v2)
+const PITCH_ACCEL := 3.6           ## rad/s^2: same for climb / dive
+const RELEASE_DAMP := 4.0          ## 1/s: how quickly the turn stops after you let go (v2 value)
 const LEVEL_RATE := 0.6            ## 1/s nose eases back to level when you are not climbing/diving
 const BANK_AMOUNT := 0.55          ## rad roll at full turn (visual only)
 
@@ -49,6 +50,8 @@ var sim_stick = null                 ## headless sim tool only (build-freeroam/t
 var _anchor := Vector2.ZERO
 var _pointer := Vector2.ZERO
 var _touch_index := -1
+var _idle_t := 0.0
+var assist_used := 0.0               ## yaw help actually applied this frame (0 while a finger is down; test hook)
 
 func _ready() -> void:
 	add_to_group("player")
@@ -128,15 +131,26 @@ func step(delta: float) -> void:
 	steer = _read_stick() if enabled else Vector2.ZERO
 	if enabled and sim_stick != null:
 		steer = sim_stick
+	# 2026-12-15 steering made 1:1 with the thumb (Mr. Zyndo feedback), same model as v2:
+	# stick -> TARGET turn rate; the rate follows it with a fast fixed acceleration
+	# (v2: 152 m/s^2 for 34 m/s = full speed in 0.22 s), 1.8x harder when you reverse.
+	# Nothing else pushes the nose while a finger is down (no auto-level, no aim help).
+	var touching := holding or steer != Vector2.ZERO
+	if touching:
+		_idle_t = 0.0
+	else:
+		_idle_t += delta
 	var tgt_yaw := -steer.x * MAX_YAW_RATE
 	var tgt_pitch := steer.y * MAX_PITCH_RATE
 	if not enabled:
 		tgt_yaw = autopilot_yaw
-	if absf(steer.y) < 0.05:
-		tgt_pitch = -pitch * LEVEL_RATE * 2.0   # ease the nose back to level
-	if enabled:
-		tgt_yaw += assist.x
-		tgt_pitch += assist.y
+	assist_used = 0.0
+	var calm := clampf(_idle_t - 0.35, 0.0, 1.0)   # only after you let go (v2: same 0.35 s wait)
+	if enabled and not touching:
+		tgt_pitch = -pitch * LEVEL_RATE * 2.0 * calm    # nose eases back to level after release
+		tgt_yaw += assist.x * calm                      # gentle ring help after release only
+		assist_used = assist.x * calm
+		tgt_pitch += assist.y * calm
 	# ---- soft boundary: gently turn back toward the middle (never a wall)
 	turning_back = false
 	var flat := Vector2(position.x, position.z)
@@ -156,10 +170,16 @@ func step(delta: float) -> void:
 			var back := -signf(position.y) * 0.35 - pitch   # aim slightly back toward the middle height
 			tgt_pitch = lerpf(tgt_pitch, clampf(back * 2.0, -1.0, 1.0) * MAX_PITCH_RATE, kh)
 			turning_back = turning_back or kh > 0.15
-	var ry := RESPONSE if steer.x != 0.0 or turning_back or not enabled else RELEASE
-	var rp := RESPONSE if steer.y != 0.0 else RELEASE
-	yaw_rate = lerpf(yaw_rate, tgt_yaw, 1.0 - exp(-ry * STEER_SENSITIVITY * 0.62 * delta))
-	pitch_rate = lerpf(pitch_rate, tgt_pitch, 1.0 - exp(-rp * STEER_SENSITIVITY * 0.62 * delta))
+	if steer != Vector2.ZERO or not enabled:
+		var ay := YAW_ACCEL * (1.8 if signf(tgt_yaw) != signf(yaw_rate) and yaw_rate != 0.0 else 1.0)
+		var ap := PITCH_ACCEL * (1.8 if signf(tgt_pitch) != signf(pitch_rate) and pitch_rate != 0.0 else 1.0)
+		yaw_rate = move_toward(yaw_rate, tgt_yaw, ay * delta)
+		pitch_rate = move_toward(pitch_rate, tgt_pitch, ap * delta)
+	else:
+		# finger up (or resting in the dead zone): coast to a stop like v2 (damp 4/s, frame-rate independent)
+		var damp := 1.0 - exp(-RELEASE_DAMP * delta)
+		yaw_rate = lerpf(yaw_rate, tgt_yaw, damp)
+		pitch_rate = lerpf(pitch_rate, tgt_pitch, damp)
 	yaw = wrapf(yaw + yaw_rate * delta, -PI, PI)
 	pitch = clampf(pitch + pitch_rate * delta, -PITCH_LIMIT, PITCH_LIMIT)
 	if absf(pitch) >= PITCH_LIMIT and signf(pitch_rate) == signf(pitch):

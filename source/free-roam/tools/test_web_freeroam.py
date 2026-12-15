@@ -1,7 +1,7 @@
 """Headless Chromium check of the Hold Course FREE ROAM web build (mobile touch, Pixel 7 by default).
 Usage: test_web_freeroam.py URL [pixel|iphone|desktop|all]
 URL = folder URL ending in / or index.html. Uses window.holdCourse published by the game."""
-import sys, time, json, math
+import sys, time, json, math, os
 from playwright.sync_api import sync_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8061/index.html"
@@ -44,13 +44,13 @@ def steer_hold(page, ptr, cx, cy, dx, dy, secs):
     ptr.down(cx, cy)
     for i in range(1, 6):
         time.sleep(0.05); ptr.move(cx + dx * i / 5, cy + dy * i / 5)
-    t0 = time.time(); held = False; peak = {"yawRate": 0.0, "pitchRate": 0.0}
+    t0 = time.time(); held = False; peak = {"yawRate": 0.0, "pitchRate": 0.0, "assistYaw": 0.0}; t80 = None
     while time.time() - t0 < secs:
         s = state(page)
         if s:
             held = held or bool(s["holding"])
             for k in peak:
-                if abs(s[k]) > abs(peak[k]): peak[k] = s[k]
+                if abs(s.get(k, 0)) > abs(peak[k]): peak[k] = s.get(k, 0)
         time.sleep(0.1)
     s1 = state(page)
     ptr.up()
@@ -59,18 +59,22 @@ def steer_hold(page, ptr, cx, cy, dx, dy, secs):
 def fly_portals(page, ptr, cx, cy, full, secs, need_hits):
     """closed-loop: steer toward the guided ring using its position in the ship's frame"""
     s = state(page); h0 = s["portalsHit"]; t0 = time.time(); min_lit = s["portalsLit"]
-    ptr.down(cx, cy)
+    ptr.down(cx, cy); dbg = [0]
     while time.time() - t0 < secs:
         s = state(page)
         if s: min_lit = min(min_lit, s["portalsLit"])
         if s and s["portalsHit"] - h0 >= need_hits:
             break
+        if s and os.environ.get("HC_DEBUG") and time.time() - dbg[0] > 6:
+            dbg[0] = time.time(); print(f"  bot t={time.time()-t0:.0f} hits={s['portalsHit']} tgt={s['targetIndex']} d={s['tgtDist']:.0f} lit={s['portalsLit']} pitch={s['pitch']:.2f} yr={s['yawRate']:.2f} r={s['distFromCentre']:.0f} fps={s['fps']}", flush=True)
         if s and s.get("target"):
             lx, ly, lz = s["tgtX"], s["tgtY"], s["tgtZ"]
             ax = math.atan2(lx, -lz); ay = math.atan2(ly, math.hypot(lx, lz))
             if abs(ax) > 1.1 and s["tgtDist"] < 70: ax = 0.0   # ring close beside us: fly on, then loop back
-            sx = ax * 2.2 + s["yawRate"] * 0.9    # yawRate > 0 = turning left
-            sy = ay * 2.2 - s["pitchRate"] * 0.9 - s["pitch"] * 0.3
+            # 2026-12-15: steering is now 1:1 with the thumb and there is NO aim help / auto-level while
+            # touching, so the bot needs a higher gain and less damping than before (yawRate > 0 = turning left)
+            sx = ax * 4.0 + s["yawRate"] * 0.3
+            sy = ay * 4.0 - s["pitchRate"] * 0.3
             l = math.hypot(sx, sy)
             if l > 0.95: sx, sy = sx / l * 0.95, sy / l * 0.95
             ptr.move(cx + sx * full, cy - sy * full)
@@ -135,6 +139,7 @@ def run(p, name, device, mobile):
                   "yaw": [r0["yaw"], r1["yaw"], l0["yaw"], l1["yaw"]], "pitch": [u0["pitch"], u1["pitch"], d0_["pitch"], d1_["pitch"]],
                   "release": [[rel0["yawRate"], rel0["pitch"]], [rel1["yawRate"], rel1["pitch"], rel1.get("assistYaw")]]}
     C["touch hold registered"] = heldR or heldL
+    C["no aim help while the finger is down"] = max(abs(x["assistYaw"]) for x in (pr, pl, pu, pd)) < 1e-6
     C["drag right turns right (yaw rate < 0)"] = pr["yawRate"] < -0.2
     C["drag left turns left (yaw rate > 0)"] = pl["yawRate"] > 0.2
     C["drag up climbs (pitch rate > 0)"] = pu["pitchRate"] > 0.15
